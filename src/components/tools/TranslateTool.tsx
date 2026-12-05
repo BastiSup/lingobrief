@@ -24,6 +24,20 @@ const PARALLEL_REQUESTS = 2;
 const MAX_CHARS = LIMITS.translate;
 const RTL = new Set(["ar", "he", "fa", "ur"]);
 
+/**
+ * Slang reads like a text message: no ¿ ¡, no commas, periods or "!" (numbers
+ * like 4.2 or 1,000 are left alone), and at most one "?" in a row.
+ * Done in code because small models keep adding formal punctuation.
+ */
+function textingPunctuation(s: string) {
+  return s
+    .replace(/[¿¡]/g, "")
+    .replace(/(?<!\d)[.,!]+|[.,!]+(?!\d)/g, "")
+    .replace(/[?？]{2,}/g, "?")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+$/gm, "");
+}
+
 function split(raw: string) {
   const i = raw.indexOf(ROMANIZATION_MARKER);
   if (i === -1) return { translation: raw.trim(), romanization: "" };
@@ -42,6 +56,7 @@ export default function TranslateTool() {
   const [results, setResults] = useState<Record<string, Result>>({});
   const [order, setOrder] = useState<string[]>([]);
   const [batch, setBatch] = useState<{ count: number; seconds: number } | null>(null);
+  const [ranSlang, setRanSlang] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const startedAt = useRef(0);
 
@@ -74,6 +89,7 @@ export default function TranslateTool() {
     abortRef.current = ac;
     startedAt.current = performance.now();
     setBatch(null);
+    setRanSlang(tone === "slang");
     setOrder(codes);
     setResults(Object.fromEntries(codes.map((c) => [c, { text: "", status: "running" as const }])));
 
@@ -203,7 +219,7 @@ export default function TranslateTool() {
       {order.length > 0 ? (
         <div className="result-grid" aria-live="polite">
           {order.map((code, i) => (
-            <TranslationCard key={code} code={code} tone={i % 4} result={results[code]} romanize={romanize} />
+            <TranslationCard key={code} code={code} tone={i % 4} result={results[code]} romanize={romanize} slang={ranSlang} />
           ))}
         </div>
       ) : (
@@ -231,10 +247,24 @@ export default function TranslateTool() {
   );
 }
 
-function TranslationCard({ code, tone, result, romanize }: { code: string; tone: number; result?: Result; romanize: boolean }) {
+function TranslationCard({
+  code,
+  tone,
+  result,
+  romanize,
+  slang,
+}: {
+  code: string;
+  tone: number;
+  result?: Result;
+  romanize: boolean;
+  slang: boolean;
+}) {
   const lang = getLanguage(code);
   if (!lang || !result) return null;
-  const { translation, romanization } = split(result.text);
+  const parts = split(result.text);
+  const translation = slang ? textingPunctuation(parts.translation) : parts.translation;
+  const romanization = slang ? textingPunctuation(parts.romanization) : parts.romanization;
   const running = result.status === "running";
 
   return (

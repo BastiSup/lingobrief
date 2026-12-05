@@ -12,7 +12,9 @@ const TONE_GUIDE = {
   casual: "Casual, friendly register.",
   slang:
     "Street slang: write it exactly the way a young native speaker would text a close friend. Very informal, with everyday slang, " +
-    "local expressions, contractions, abbreviations and texting shortcuts. Rephrase freely so it sounds native, but keep the meaning and every fact, number and name.",
+    "local expressions, contractions, abbreviations and texting shortcuts. Rephrase freely so it sounds native, but keep the meaning and every fact, number and name. " +
+    "Punctuation like a real text message, overriding the punctuation rule above: no opening '¿' or '¡', no period at the end of sentences, " +
+    "hardly any commas, at most one '?' at the end of a question, no exclamation marks unless one really adds emphasis. Separate ideas with a line break or just a space.",
 } as const;
 
 /**
@@ -20,8 +22,8 @@ const TONE_GUIDE = {
  * words to imitate, or they just write "casual" text.
  */
 const SLANG_STYLE: Record<string, string> = {
-  es: "Peruvian slang (jerga peruana), e.g. 'pe', 'causa', 'habla', 'bacán', 'chévere', 'jato', 'chamba', 'al toque', 'mano', 'ya fue', 'qué tal'. Example: 'Hello, how are you?' -> 'Habla causa, ¿qué tal pe?'",
-  en: "American texting slang and abbreviations, e.g. 'alr', 'u', 'ur', 'rn', 'ngl', 'fr', 'tbh', 'lol', 'gonna', 'wanna', 'bro', 'lowkey', 'no cap', mostly lowercase. Example: 'Hello, how are you?' -> 'yo whats up, u good?'",
+  es: "Peruvian slang (jerga peruana), e.g. 'pe', 'causa', 'habla', 'bacán', 'chévere', 'jato', 'chamba', 'al toque', 'mano', 'ya fue', 'qué tal'. Example: 'Hello, how are you? See you tonight.' -> 'habla causa qué tal pe nos vemos en la noche'",
+  en: "American texting slang and abbreviations, e.g. 'alr', 'u', 'ur', 'rn', 'ngl', 'fr', 'tbh', 'lol', 'gonna', 'wanna', 'bro', 'lowkey', 'no cap', mostly lowercase. Example: 'Hello, how are you? See you tonight.' -> 'yo whats up u good see u tonight'",
   pt: "Brazilian slang and texting style, e.g. 'mano', 'cara', 'tipo', 'vc', 'tb', 'blz', 'pq', 'tá', 'kkkk'.",
   fr: "French texting slang, e.g. 'wesh', 'grave', 'trop', 'mdr', 'jsp', 'stp', 'tkt', 'chui', verlan where natural.",
   de: "German youth slang and texting style, e.g. 'digga', 'krass', 'safe', 'vllt', 'kp', 'lol', 'ne'.",
