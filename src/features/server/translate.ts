@@ -10,7 +10,27 @@ const TONE_GUIDE = {
   natural: "Natural and idiomatic, as a fluent native speaker would phrase it.",
   formal: "Formal and polite register (use formal pronouns and honorifics where the language has them).",
   casual: "Casual, friendly register.",
+  slang:
+    "Street slang: write it exactly the way a young native speaker would text a close friend. Very informal, with everyday slang, " +
+    "local expressions, contractions, abbreviations and texting shortcuts. Rephrase freely so it sounds native, but keep the meaning and every fact, number and name.",
 } as const;
+
+/**
+ * Which slang to use per language, with examples. Small models need concrete
+ * words to imitate, or they just write "casual" text.
+ */
+const SLANG_STYLE: Record<string, string> = {
+  es: "Peruvian slang (jerga peruana), e.g. 'pe', 'causa', 'habla', 'bacán', 'chévere', 'jato', 'chamba', 'al toque', 'mano', 'ya fue', 'qué tal'. Example: 'Hello, how are you?' -> 'Habla causa, ¿qué tal pe?'",
+  en: "American texting slang and abbreviations, e.g. 'alr', 'u', 'ur', 'rn', 'ngl', 'fr', 'tbh', 'lol', 'gonna', 'wanna', 'bro', 'lowkey', 'no cap', mostly lowercase. Example: 'Hello, how are you?' -> 'yo whats up, u good?'",
+  pt: "Brazilian slang and texting style, e.g. 'mano', 'cara', 'tipo', 'vc', 'tb', 'blz', 'pq', 'tá', 'kkkk'.",
+  fr: "French texting slang, e.g. 'wesh', 'grave', 'trop', 'mdr', 'jsp', 'stp', 'tkt', 'chui', verlan where natural.",
+  de: "German youth slang and texting style, e.g. 'digga', 'krass', 'safe', 'vllt', 'kp', 'lol', 'ne'.",
+  it: "Italian texting slang, e.g. 'raga', 'tipo', 'cmq', 'xké', 'nn', 'tvb', 'boh'.",
+  ja: "Casual Japanese among friends (タメ口), e.g. 'マジ', 'ヤバい', 'じゃん', 'っす', 'w', dropped particles.",
+  ko: "Casual Korean texting (반말), e.g. 'ㅋㅋ', 'ㅇㅇ', '대박', '진짜', '짱'.",
+  zh: "Mainland Chinese internet slang, e.g. '哈哈', '绝了', '牛', '真的假的', '666'.",
+  "zh-TW": "Taiwanese internet slang, e.g. '超', '欸', '啦', '笑死', 'der'.",
+};
 
 /**
  * Translates into ONE target language; the UI sends one request per target.
@@ -23,7 +43,7 @@ export const translate = defineFeature({
     text: z.string().trim().min(1, "Type something to translate first.").max(LIMITS.translate),
     source: z.string().default("auto"),
     target: z.string().refine((c) => !!getLanguage(c), "Unknown target language."),
-    tone: z.enum(["natural", "formal", "casual"]).default("natural"),
+    tone: z.enum(["natural", "formal", "casual", "slang"]).default("natural"),
     romanize: z.boolean().default(true),
   }),
   build: ({ text, source, target, tone }) => {
@@ -47,8 +67,13 @@ export const translate = defineFeature({
         "",
         from ? `Source language: ${from.name}.` : "Detect the source language yourself.",
         `Tone: ${TONE_GUIDE[tone]}`,
+        tone === "slang"
+          ? `Slang to use: ${SLANG_STYLE[target] ?? `the most common everyday slang of young native ${to.name} speakers.`}`
+          : null,
         `Translate into ${to.name} (${to.native}).`,
-      ].join("\n"),
+      ]
+        .filter((line) => line !== null)
+        .join("\n"),
     };
   },
   after: async ({ target, romanize: wanted }, output) => {

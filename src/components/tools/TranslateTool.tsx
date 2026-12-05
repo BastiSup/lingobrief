@@ -15,7 +15,7 @@ import { Segmented } from "../ui/Segmented";
 import { LanguageSelect } from "../ui/LanguageSelect";
 import { LanguagePicker } from "../ui/LanguagePicker";
 
-type Tone = "natural" | "formal" | "casual";
+type Tone = "natural" | "formal" | "casual" | "slang";
 type Result = { text: string; status: RunStatus; error?: string; seconds?: number };
 
 const MAX_TARGETS = 10;
@@ -156,6 +156,7 @@ export default function TranslateTool() {
                   { value: "natural", label: "Natural" },
                   { value: "formal", label: "Formal" },
                   { value: "casual", label: "Casual" },
+                  { value: "slang", label: "Slang" },
                 ]}
               />
             </div>
