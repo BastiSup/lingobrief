@@ -13,6 +13,23 @@ function jsonError(status: number, message: string) {
 
 const MAX_BODY_BYTES = 256 * 1024;
 
+/** Reads the body as text, or returns null once it passes `limit` bytes. */
+async function readLimited(request: Request, limit: number): Promise<string | null> {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (let r = await reader.read(); !r.done; r = await reader.read()) {
+    size += r.value.byteLength;
+    if (size > limit) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(r.value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 export async function POST(request: Request) {
   const wait = limitRun(request);
   if (wait) {
@@ -22,9 +39,13 @@ export async function POST(request: Request) {
     return jsonError(413, "That's too much text for one run. Split it in two.");
   }
 
+  // Content-Length can be missing (chunked uploads), so count the bytes as they arrive too.
+  const raw = await readLimited(request, MAX_BODY_BYTES);
+  if (raw === null) return jsonError(413, "That's too much text for one run. Split it in two.");
+
   let body: unknown;
   try {
-    body = await request.json();
+    body = JSON.parse(raw);
   } catch {
     return jsonError(400, "Invalid JSON body.");
   }
@@ -38,12 +59,13 @@ export async function POST(request: Request) {
     return jsonError(400, parsed.error.issues[0]?.message ?? "Invalid input.");
   }
 
-  // Cap how many AI requests run or wait at once, so one busy moment can't pile up.
-  const release = acquireSlot();
-  if (!release) return jsonError(503, "LingoBrief is busy with other people's requests. Try again in a minute.");
-
   const modelRequest = feature.build(parsed.data);
   const provider = getProvider();
+
+  // Cap how many AI requests run or wait at once, so one busy moment can't pile up.
+  // Taken last, so nothing above can fail while holding a slot.
+  const release = acquireSlot();
+  if (!release) return jsonError(503, "LingoBrief is busy with other people's requests. Try again in a minute.");
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream<Uint8Array>({

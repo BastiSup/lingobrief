@@ -19,6 +19,8 @@ type Tone = "natural" | "formal" | "casual";
 type Result = { text: string; status: RunStatus; error?: string; seconds?: number };
 
 const MAX_TARGETS = 10;
+/** Translations requested at once; the rest wait their turn in the browser. */
+const PARALLEL_REQUESTS = 2;
 const MAX_CHARS = LIMITS.translate;
 const RTL = new Set(["ar", "he", "fa", "ur"]);
 
@@ -46,7 +48,10 @@ export default function TranslateTool() {
   const running = order.some((c) => results[c]?.status === "running");
   const tooLong = text.length > MAX_CHARS || estimateTokens(text) > TOKEN_LIMITS.translate;
   const detected = getLanguage(detectLanguage(text) ?? "");
-  const canRun = text.trim().length > 0 && !tooLong && targets.length > 0 && !running;
+  // Translating into the language the text is already in is skipped.
+  const fromCode = source === "auto" ? detected?.code : source;
+  const codes = targets.filter((c) => c !== fromCode);
+  const canRun = text.trim().length > 0 && !tooLong && codes.length > 0 && !running;
 
   // Once every card has settled, show the batch summary and count it.
   useEffect(() => {
@@ -67,29 +72,39 @@ export default function TranslateTool() {
     abortRef.current?.abort();
     const ac = new AbortController();
     abortRef.current = ac;
-    const codes = targets.filter((c) => c !== source);
     startedAt.current = performance.now();
     setBatch(null);
     setOrder(codes);
     setResults(Object.fromEntries(codes.map((c) => [c, { text: "", status: "running" as const }])));
 
-    // One request per language: each card fills in on its own.
-    for (const target of codes) {
+    // One request per language, but only a few at a time: the local AI works
+    // through them one by one, and requests left waiting in its queue would
+    // hit the server's "no answer in 90 s" watchdog when many languages are picked.
+    const queue = [...codes];
+    const translateOne = async (target: string) => {
       const t0 = performance.now();
-      runStream(
-        "translate",
-        { text, source, target, tone, romanize },
-        { signal: ac.signal, onText: (t) => update(target, { text: t }) },
-      )
-        .then(() => update(target, { status: "done", seconds: (performance.now() - t0) / 1000 }))
-        .catch((e) => {
-          if (ac.signal.aborted) return update(target, { status: "done" });
-          update(target, {
-            status: "error",
-            error: e instanceof RunError ? e.message : "Can't reach the app's server. Is it still running?",
-          });
+      try {
+        await runStream(
+          "translate",
+          { text, source, target, tone, romanize },
+          { signal: ac.signal, onText: (t) => update(target, { text: t }) },
+        );
+        update(target, { status: "done", seconds: (performance.now() - t0) / 1000 });
+      } catch (e) {
+        if (ac.signal.aborted) return update(target, { status: "done" });
+        update(target, {
+          status: "error",
+          error: e instanceof RunError ? e.message : "Can't reach the app's server. Is it still running?",
         });
-    }
+      }
+    };
+    const worker = async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        if (ac.signal.aborted) update(next, { status: "done" });
+        else await translateOne(next);
+      }
+    };
+    for (let i = 0; i < Math.min(PARALLEL_REQUESTS, codes.length); i++) void worker();
   }
 
   return (
@@ -158,6 +173,9 @@ export default function TranslateTool() {
               <strong>{text.length.toLocaleString()}</strong> characters
             </span>
             {tooLong && <span>Too long for one run. Split it in two.</span>}
+            {!tooLong && text.trim() && targets.length > 0 && codes.length === 0 && (
+              <span>Your text is already in that language. Pick another one.</span>
+            )}
           </span>
           {running ? (
             <button type="button" className="btn btn-secondary" onClick={() => abortRef.current?.abort()}>
@@ -166,7 +184,7 @@ export default function TranslateTool() {
           ) : (
             <button type="button" className="btn btn-primary btn-lg" onClick={submit} disabled={!canRun}>
               <Icon name="translate" />
-              {targets.length > 1 ? `Send it in ${targets.length} languages` : "Translate"}
+              {codes.length > 1 ? `Send it in ${codes.length} languages` : "Translate"}
               <kbd>Ctrl Enter</kbd>
             </button>
           )}

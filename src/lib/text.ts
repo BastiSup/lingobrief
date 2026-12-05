@@ -155,21 +155,60 @@ function detectLatin(sample: string): string | null {
  * model sees it ("420万" -> "4,200,000"), so it never has to convert units.
  * Small models get those conversions wrong surprisingly often.
  */
-const NUMBER_UNITS: { re: RegExp; factor: number; usedBy: string[] }[] = [
-  { re: /(\d+(?:[.,]\d+)?)\s*(?:億|亿)/g, factor: 1e8, usedBy: ["ja", "zh", "zh-TW"] },
-  { re: /(\d+(?:[.,]\d+)?)\s*(?:万|萬)/g, factor: 1e4, usedBy: ["ja", "zh", "zh-TW"] },
-  { re: /(\d+(?:[.,]\d+)?)\s*(?:करोड़|কোটি|கோடி|crore)/gi, factor: 1e7, usedBy: ["hi", "bn", "ta", "ur"] },
-  { re: /(\d+(?:[.,]\d+)?)\s*(?:लाख|লাখ|இலட்சம்|lakh)/gi, factor: 1e5, usedBy: ["hi", "bn", "ta", "ur"] },
-];
+const NUM = String.raw`\d+(?:[.,]\d+)*`;
+const NOT_AFTER_NUMBER = String.raw`(?<![\d.,])`;
+
+/**
+ * Reads "1,234", "12,34,567" (Indian grouping), "4.2" and "1,5" (decimal comma).
+ * Commas followed by groups of 3 digits (or Indian 2-digit groups) are thousands
+ * separators; any other single comma is a decimal point.
+ */
+function parseNum(s: string): number {
+  if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(s) || /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?$/.test(s)) {
+    return Number(s.replace(/,/g, ""));
+  }
+  if (/^\d+(?:[.,]\d+)?$/.test(s)) return Number(s.replace(",", "."));
+  return NaN;
+}
+
+const CJK = new RegExp(
+  `${NOT_AFTER_NUMBER}(?:(${NUM})\\s*[億亿]\\s*(?:(${NUM})\\s*[万萬](\\d{1,4})?)?|(${NUM})\\s*[万萬](\\d{1,4})?)`,
+  "g",
+);
+const CRORE = "(?:करोड़|करोड|কোটি|கோடி|crores?|cr\\.?)(?![a-z])";
+const LAKH = "(?:लाख|লাখ|இலட்சம்|lakhs?|lacs?)(?![a-z])";
+const INDIAN = new RegExp(
+  `${NOT_AFTER_NUMBER}(?:(${NUM})\\s*${CRORE}(?:\\s*(?:and\\s+)?(${NUM})\\s*${LAKH})?|(${NUM})\\s*${LAKH})`,
+  "gi",
+);
+
+/** Sums the matched parts; returns the original text if any part can't be read. */
+function toDigits(match: string, parts: [string | undefined, number][]) {
+  let total = 0;
+  for (const [s, factor] of parts) {
+    if (s === undefined) continue;
+    const n = parseNum(s);
+    if (!Number.isFinite(n)) return match;
+    total += n * factor;
+  }
+  return Math.round(total).toLocaleString("en-US");
+}
 
 export function normalizeNumbers(text: string, targetLang: string | undefined) {
   let out = text;
-  for (const { re, factor, usedBy } of NUMBER_UNITS) {
-    if (targetLang && usedBy.includes(targetLang)) continue;
-    out = out.replace(re, (m, num: string) => {
-      const value = Math.round(parseFloat(num.replace(",", ".")) * factor);
-      return Number.isFinite(value) ? value.toLocaleString("en-US") : m;
-    });
+  if (!targetLang || !["ja", "zh", "zh-TW"].includes(targetLang)) {
+    // "3億5000万" is one amount (350,000,000), so 億 and 万 are read together.
+    out = out.replace(CJK, (m, oku, okuMan, okuRest, man, manRest) =>
+      oku !== undefined
+        ? toDigits(m, [[oku, 1e8], [okuMan, 1e4], [okuRest, 1]])
+        : toDigits(m, [[man, 1e4], [manRest, 1]]),
+    );
+  }
+  if (!targetLang || !["hi", "bn", "ta", "ur"].includes(targetLang)) {
+    // "2 crore 50 lakh" is one amount (25,000,000).
+    out = out.replace(INDIAN, (m, crore, croreLakh, lakh) =>
+      crore !== undefined ? toDigits(m, [[crore, 1e7], [croreLakh, 1e5]]) : toDigits(m, [[lakh, 1e5]]),
+    );
   }
   return out;
 }

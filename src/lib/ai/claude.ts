@@ -18,7 +18,10 @@ export const claude: Provider = {
     const stream = client.beta.messages.stream(
       {
         model: MODEL,
-        max_tokens: Math.max(req.maxTokens, 1024),
+        // Thinking is always on for this model and counts toward max_tokens, so
+        // the small caps tuned for Ollama would cut answers off. Length is set
+        // by the prompt; this is only a safety ceiling (billing is per token used).
+        max_tokens: Math.max(req.maxTokens, 32000),
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         // "fast" trades some depth for speed by lowering effort.
